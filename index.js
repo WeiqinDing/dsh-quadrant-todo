@@ -11,7 +11,8 @@ import { setWorkdayTables } from './lib/repeat.js'
 
 // 注意：不要在这里加 'dshIm' —— 那是可选的飞书投递服务，写进 inject 会让没有 dsh-im 的宿主
 // 直接起不来。用 ctx.get('dshIm') 惰性取，取不到就只关掉飞书通道。
-export const inject = ['webServer', 'connection', 'tools']
+// 'connection' 也不需要：路由鉴权由 webServer 在 handler 之前完成，见下面 register 处的注释。
+export const inject = ['webServer', 'tools']
 
 const PREFIX = '/todo/api/'
 const STATUS = { 'invalid-input': 400, 'not-found': 404, 'io-error': 500 }
@@ -84,10 +85,10 @@ export function apply(ctx, config = {}) {
     kind: 'prefix',
     path: '/todo/api',
     handler: async (req, res) => {
-      if (ctx.connection.requestRejection(req) !== undefined) {
-        writeJson(res, 403, { ok: false, error: { code: 'forbidden', message: 'forbidden' } })
-        return
-      }
+      // 鉴权交给宿主：webServer 在进入 handler 之前就跑完 authorize（默认策略 'required'），
+      // 同源页面带 cookie 通过，外部无凭证请求直接被 401/403 挡在门外。
+      // 0.3.0 起 `ctx.connection.requestRejection()` 已被删除，再手写一层只会抛 TypeError，
+      // 被宿主的 dispatch catch 兜成 400 空响应——看起来像「接口挂了」，其实是自己抛的。
       if (req.method !== 'POST') {
         writeJson(res, 405, { ok: false, error: { code: 'method', message: '只支持 POST' } })
         return

@@ -5,7 +5,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 > 仓库、npm 包与插件标识统一为 `dsh-quadrant-todo`；DSH 侧栏显示的名字是「待办」。
 > 仓库 https://github.com/ZIYE-JK/dsh-quadrant-todo ｜ npm https://www.npmjs.com/package/dsh-quadrant-todo
 
-当前版本 **1.8.4**（四象限矩阵、周/月视图、统计、左栏状态与时间窗口筛选、子计划完成度与拖动排序、重复待办三档修改范围、可折叠左栏、月/周视图拖拽改期、三个日历视图里的法定节假日标记、按开始时刻的系统与飞书通知 + 每日检查点、法定工作日与艾宾浩斯重复）。
+当前版本 **1.8.5**（四象限矩阵、周/月视图、统计、左栏状态与时间窗口筛选、子计划完成度与拖动排序、重复待办三档修改范围、可折叠左栏、月/周视图拖拽改期、三个日历视图里的法定节假日标记、按开始时刻的系统与飞书通知 + 每日检查点、法定工作日与艾宾浩斯重复）。
 
 ## 界面
 
@@ -43,6 +43,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 
 | 宿主版本 | 插件版本 | 结论 | 日期 |
 |---|---|---|---|
+| `0.3.0-rc.2` | `1.8.5` | 已验证可用 | 2026-12-15 |
 | `0.2.2-rc.5` | `1.7.1` | 已验证可用 | 2026-11-23 |
 | `0.2.2-rc.3` | `1.6.1` | 已验证可用 | 2026-11-16 |
 | `0.2.2-rc.1` | `1.4.0` | 已验证可用 | 2026-11-13 |
@@ -53,24 +54,31 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 | `0.2.1-rc.3` | `0.2.0` | ❌ 启动崩溃，请勿使用 | 2026-10-27 |
 | `0.2.1-rc.2` | `0.1.0` | 已验证可用 | 2026-10-22 |
 
-**`0.2.2-rc.5` 这一行（最新一次宿主升级）的自查依据**：
+**`0.3.0-rc.2` 这一行（最新一次宿主升级）的自查依据**：
 
 | 项目 | 结果 |
 |---|---|
-| 宿主版本 | `@deepseek-ai/dsh-desktop 0.2.2-rc.5`（上一次记录是 `0.2.2-rc.3`） |
-| `node --test` | ✅ 288 pass / 0 fail |
-| 宿主半路由 | ✅ `POST /todo/api` 返回插件自己的守卫 `{"ok":false,"error":{"code":"forbidden","message":"forbidden"}}`（403）；同端口下不存在的路径返回 404，说明 403 来自插件而不是宿主的统一拦截 |
-| agent 工具 | ✅ 实调一次 `personal_todo list` 正常返回（5 条未完成） |
+| 宿主版本 | `@deepseek-ai/dsh-desktop 0.3.0-rc.2`（上一次记录是 `0.2.2-rc.5`） |
+| `node --test` | ✅ 292 pass / 0 fail |
+| 宿主半路由 | ✅ 同源页面内 `POST /todo/api/list`、`/settings`、`/categories` 均返回 `200` + 真实数据；`/parse` 带请求体也能正确解析（`明天下午三点开个会 #预算` → `2026-12-16` / `预算`） |
+| agent 工具 | ✅ 实调一次 `personal_todo list` 正常返回（10 条未完成，含逾期与循环展开） |
 | 契约表 | ✅ 逐条 grep 确认调用方式未变（含 `client.js` 的 `ctx.slots.inject('sidebar.panellist' / 'main')` + `ctx.slots.register`） |
-| 侧栏入口 / 面板渲染 | ✅ 使用者点开「待办」实测确认可用（代理无法向宿主窗口发送输入 `HOST_INPUT_DENIED`、无头 GUI 有 token 门禁，这一步只能由人做） |
+| 侧栏入口 / 面板渲染 | ✅ 「读取失败」提示消失，四象限、收集箱、小日历（含节假日红点/星标）、分类计数全部出数 |
 
-插件版本这次从 `1.6.1` 走到了 `1.7.1`（新增可折叠左栏、月/周视图拖拽改期等），但**本行只声明宿主兼容性**，功能变化见对应 Release。
+这次升级踩到的唯一坑：**`ctx.connection.requestRejection()` 在 `0.3.0` 已被删除**。
+旧代码用它做一层手写 403 守卫，升级后调用即抛 `TypeError`，被宿主的 dispatch catch 兜成
+「400 + 空 body」，界面表现是「读取失败」、列表全空、四象限计数归零——看着像接口没注册，
+其实是插件自己抛的错。现在鉴权完全交给宿主的 `webServer`（默认策略 `required`：
+同源页面带 cookie 放行，外部无凭证请求由宿主回 `401`/`403`），插件不再手写这一层。
+`test/host-compat.test.mjs` 里钉了四条源码断言，防止以后又把 `requestRejection` 写回来。
 
-插件版本未变（本次只改本文件），所以这一行只声明**宿主兼容性**，不代表插件有新功能。
+插件版本这次从 `1.7.1` 走到了 `1.8.5`（中间几版是功能与界面调整），但**本行只声明宿主兼容性**，功能变化见对应 Release。
+
+`0.2.2-rc.5` 这一行的依据：宿主半的 HTTP 路由已确认注册并生效，当时由插件自己的守卫返回
+`{"ok":false,"error":{"code":"forbidden"}}`（403）；同端口下不存在的路径返回 404，说明那 403
+来自插件而不是宿主的统一拦截。`0.3.0` 起该守卫已移除，见上一段。
 
 `0.2.2-rc.1` 这一行的依据：宿主半的 HTTP 路由已确认注册并生效 ——
-`POST /todo/api` 返回的是插件自己的守卫响应
-`{"ok":false,"error":{"code":"forbidden"}}`（403），而不是 404 或宿主的登录页；
 侧栏界面由使用者实测确认。
 
 插件**不 import 任何 `@deepseek-ai/*` 包**（无 `dependencies`、无 `peerDependencies`），只依赖宿主在运行时提供的契约：
@@ -79,7 +87,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 |---|---|---|
 | `window.__ModuleLoader__.load({ id, factory })` | `client.js` | 侧栏没有「待办」；**`id` 必须等于 `package.json` 的 `name`**，否则整窗无法启动（0.2.0 的事故） |
 | `ctx.slots.inject / register` + 槽位 `sidebar.panellist` / `main` | 入口行与面板 | 入口消失，或点了不切换 |
-| `ctx.webServer.register` + `ctx.connection.requestRejection` | `index.js` 路由 | 面板一直显示「读取失败」 |
+| `ctx.webServer.register`（`kind: 'prefix'`） | `index.js` 路由 | 面板一直显示「读取失败」 |
 | `ctx.tools.register` 的 `ToolDefinition` | `lib/tool.js` | agent 看不到 `personal_todo` |
 | `ctx.locale.register / bind` | 文案 | 退化成只有中文（有兜底） |
 | `--dsw-alias-*` 等主题 token | 样式 | 视觉降级，不会崩 |
@@ -262,7 +270,7 @@ plugin_manager install_bundle  target: <本仓库目录>
 ## 开发
 
 ```bash
-node --test          # 288 个测试
+node --test          # 292 个测试
 node --check client.js
 ```
 

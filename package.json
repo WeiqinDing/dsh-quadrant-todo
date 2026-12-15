@@ -1,6 +1,6 @@
 {
   "name": "dsh-quadrant-todo",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "description": "Four-quadrant todo manager for the DeepSeek Harness sidebar: month and week calendar views, per-period completion statistics, system and Feishu notifications, and recurrence rules including Chinese statutory workdays and the Ebbinghaus curve.",
   "type": "module",
   "license": "MIT",
