@@ -1328,6 +1328,34 @@ window.__ModuleLoader__.load({
       return map
     }
 
+    /**
+     * occurrences() 的单条 → TodoRow 要的行（统计清单专用）。
+     *
+     * ⚠️ 必须把 occurrenceDate 一起带过来：`date` 是**显示/落位**日期，被「仅本次」挪过、
+     * 或被工作日规则顺延过之后就不等于发生日；而勾选校验（isDueOn）认的是发生日。
+     * 少了它，handleToggle 只能退回 dueDate，宿主就会判「不是这条循环任务的发生日」——
+     * 表现是统计清单里点勾选毫无反应，底部报「操作失败，请重试」。
+     *
+     * 矩阵那边由 expandRowsForWindow 逐行补齐（见那边的同名注释），这里补同一件事。
+     */
+    function statsRowOf(item) {
+      return {
+        id: item.todoId,
+        title: item.title,
+        done: false,
+        dueDate: item.date,
+        // 这次发生的身份日：勾选 / 「仅本次」覆盖都以它为准。
+        occurrenceDate: item.occurrenceDate ?? item.date,
+        isRepeating: Boolean(item.repeat),
+        startTime: item.startTime,
+        endTime: item.endTime,
+        quadrant: item.quadrant,
+        abandoned: item.abandoned === true,
+        // 统一排序要用它做「同为全天 / 时间相同」时的兜底，必须跟着适配一起带过来。
+        createdAt: item.createdAt,
+      }
+    }
+
     /** `outer` 这份实例数据是否覆盖了 `inner` 这个窗口。覆盖就不用再发请求。 */
     function rangeCovers(outer, inner) {
       if (outer === null || outer === undefined || inner === null || inner === undefined) return false
@@ -1965,21 +1993,10 @@ window.__ModuleLoader__.load({
             // occurrences 给的是 todoId/date/repeat，而 TodoRow 要 id/dueDate/isRepeating。
             // 这里做一次适配，好处是清单能**直接复用矩阵那一行**：外观、勾选语义、
             // 循环任务按「这一次」打勾的行为，全都和别处一模一样，不会各写一套。
+            // 适配放在 statsRowOf 里（含 occurrenceDate 那份容易漏的字段）。
             const list = items
               .filter((i) => i.done !== true)
-              .map((i) => ({
-                id: i.todoId,
-                title: i.title,
-                done: false,
-                dueDate: i.date,
-                isRepeating: Boolean(i.repeat),
-                startTime: i.startTime,
-                endTime: i.endTime,
-                quadrant: i.quadrant,
-                abandoned: i.abandoned === true,
-                // 统一排序要用它做「同为全天 / 时间相同」时的兜底，必须跟着适配一起带过来。
-                createdAt: i.createdAt,
-              }))
+              .map(statsRowOf)
               // 这里只有未完成的条目，所以 compareTodoOrder 的第 1 层是空转；
               // 真正起作用的是「全天在前 → 按开始时间 → 按创建日期」。
               .sort(compareTodoOrder)

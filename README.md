@@ -59,7 +59,7 @@ DeepSeek Harness 的侧栏待办插件：管理日常工作的清单，数据和
 | 项目 | 结果 |
 |---|---|
 | 宿主版本 | `@deepseek-ai/dsh-desktop 0.3.0-rc.2`（上一次记录是 `0.2.2-rc.5`） |
-| `node --test` | ✅ 292 pass / 0 fail |
+| `node --test` | ✅ 295 pass / 0 fail |
 | 宿主半路由 | ✅ 同源页面内 `POST /todo/api/list`、`/settings`、`/categories` 均返回 `200` + 真实数据；`/parse` 带请求体也能正确解析（`明天下午三点开个会 #预算` → `2026-12-16` / `预算`） |
 | agent 工具 | ✅ 实调一次 `personal_todo list` 正常返回（10 条未完成，含逾期与循环展开） |
 | 契约表 | ✅ 逐条 grep 确认调用方式未变（含 `client.js` 的 `ctx.slots.inject('sidebar.panellist' / 'main')` + `ctx.slots.register`） |
@@ -270,7 +270,7 @@ plugin_manager install_bundle  target: <本仓库目录>
 ## 开发
 
 ```bash
-node --test          # 292 个测试
+node --test          # 295 个测试
 node --check client.js
 ```
 
