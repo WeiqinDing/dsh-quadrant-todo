@@ -225,6 +225,7 @@ test('ledger survives a restart via notify-state.json', async () => {
   await n2._loadLedger()
   assert.equal(n2.ledgerSize(), 1, 'dedupe state reloaded')
   assert.equal((await n2._tick(at(2026, 11, 3, 11, 5))).fired, 0, 'no re-fire after restart')
+})
 
 test('the message says "starting in N minutes", never "due at"', async () => {
   // 真实踩到过：leadMinutes=5、待办 10:00 开始，09:55 弹出「待办到期 截止 10:00」，
@@ -249,5 +250,4 @@ test('an all-day row is announced as 全天, not as a 09:00 start', async () => 
   assert.equal(msg.title, '🔔 待办提醒')
   assert.match(msg.body, /全天/)
   assert.doesNotMatch(msg.body, /09:00/, 'the 09:00 sentinel must not leak into the text')
-})
 })
