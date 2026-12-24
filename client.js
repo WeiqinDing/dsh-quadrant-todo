@@ -59,6 +59,10 @@ window.__ModuleLoader__.load({
         hideLeftPanel: '隐藏左栏',
         showLeftPanel: '显示左栏',
         rangeMonth: '当月', rangeYear: '当年',
+        rangeNext3m: '未来3个月', rangeNext6m: '未来半年', rangeNext12m: '未来1年', rangeCustom: '自定义',
+        rangeGroup: '时间范围', customFrom: '开始日期', customTo: '结束日期',
+        rangeInvalidRequired: '请选择开始和结束日期', rangeInvalidOrder: '开始日期不能晚于结束日期',
+        rangeSummary: '{from} 至 {to}',
         saveScopeTitle: '这条是重复待办，改哪里？',
         saveScopeHint: '以 {date} 这一次为基准',
         saveScopeThis: '仅本次',
@@ -175,6 +179,10 @@ window.__ModuleLoader__.load({
         hideLeftPanel: 'Hide left panel',
         showLeftPanel: 'Show left panel',
         rangeMonth: 'Month', rangeYear: 'Year',
+        rangeNext3m: 'Next 3 mo', rangeNext6m: 'Next 6 mo', rangeNext12m: 'Next 12 mo', rangeCustom: 'Custom',
+        rangeGroup: 'Time range', customFrom: 'Start date', customTo: 'End date',
+        rangeInvalidRequired: 'Choose both a start and an end date', rangeInvalidOrder: 'Start date cannot be after end date',
+        rangeSummary: '{from} to {to}',
         saveScopeTitle: 'This is a repeating todo — what should change?',
         saveScopeHint: 'Relative to the {date} occurrence',
         saveScopeThis: 'This one only',
@@ -449,6 +457,13 @@ window.__ModuleLoader__.load({
       // 和下面的分类行区分开——它们管的是口径，不是分类。
       segBlock: { padding: '4px 12px 0' },
       segRow: { display: 'flex', gap: 4, marginBottom: 4 },
+      segRangeGrid: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, marginBottom: 4 },
+      segNote: { margin: '0 2px 5px', fontSize: 11, lineHeight: '15px', color: 'var(--dsw-alias-label-tertiary)' },
+      customRange: { display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 6 },
+      customRangeRow: { display: 'flex', alignItems: 'center', gap: 6 },
+      customRangeLabel: { flex: 'none', minWidth: 48, fontSize: 11, color: 'var(--dsw-alias-label-secondary)' },
+      customRangeField: { flex: 1, minWidth: 0 },
+      customRangeError: { fontSize: 11, lineHeight: '15px', color: 'var(--dsw-alias-state-error-primary)' },
       segBtn: { flex: 1, minWidth: 0, height: 26, padding: '0 4px', border: '0.5px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
       segBtnActive: { background: 'var(--dsw-alias-interactive-bg-hover)', borderColor: 'var(--dsw-alias-label-tertiary)', color: 'var(--dsw-alias-label-primary)', fontWeight: 600 },
       newCategoryBtn: { display: 'flex', alignItems: 'center', gap: 6, height: 34, padding: '0 12px', margin: '8px 12px', borderRadius: 6, border: '0.5px dashed var(--dsw-alias-border-l3)', background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, cursor: 'pointer', justifyContent: 'center' },
@@ -1249,18 +1264,45 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 时间窗口。左栏两个按钮只给「粒度」，具体年月跟迷你日历走：
-     *   当天 → 选中的那天（没选就今天）
-     *   当月 → 迷你日历所在月
-     *   当年 → 迷你日历所在年
-     * 三处（数字、矩阵、收集箱）都从这一个函数拿范围，保证口径只有一个。
+     * 从 today 所在自然月的 1 号开始，连续覆盖 count 个完整自然月。
+     * 例如 today=2026-12-24、count=3 → 2026-12-01 至 2027-02-28。
+     * 结束日用「下下个月的第 0 天」求，跨年、闰年和短月都交给 Date 处理。
      */
-    function windowRangeOf(rangeMode, dayFilter, monthCursor) {
+    function fullMonthRangeOf(today, count) {
+      const year = today.getFullYear()
+      const month = today.getMonth()
+      const from = `${year}-${String(month + 1).padStart(2, '0')}-01`
+      return { from, to: dateKeyOf(new Date(year, month + count, 0)) }
+    }
+
+    /** 自定义区间的校验：'required' 缺日期或非法，'order' 起止倒置，null 表示可用。 */
+    function customRangeIssue(range) {
+      const from = asText(range && range.from)
+      const to = asText(range && range.to)
+      if (parseDateKey(from) === null || parseDateKey(to) === null) return 'required'
+      if (from > to) return 'order'
+      return null
+    }
+
+    /**
+     * 时间窗口。数字、矩阵、收集箱都从这一个函数拿范围，保证口径只有一个：
+     *   当天       → 选中的那天（没选就今天）
+     *   当月/当年  → 跟迷你日历走（看任意指定月/年）
+     *   未来3个月/半年/1年 → 始终从「今天」所在自然月起算，连续 3 / 6 / 12 个完整自然月
+     *   自定义     → 用户选择的起止日期（含首尾）
+     * today 参数只给测试注入「今天」用；正常调用取当前时间。
+     */
+    function windowRangeOf(rangeMode, dayFilter, monthCursor, customRange, today) {
+      const now = today instanceof Date && !Number.isNaN(today.getTime()) ? today : new Date()
+      const monthCount = rangeMode === 'next3m' ? 3 : rangeMode === 'next6m' ? 6 : rangeMode === 'next12m' ? 12 : 0
+      if (monthCount > 0) return fullMonthRangeOf(now, monthCount)
+      if (rangeMode === 'custom') {
+        if (customRangeIssue(customRange) === null) return { from: customRange.from, to: customRange.to }
+        const fallback = dateKeyOf(now)
+        return { from: fallback, to: fallback }
+      }
       if (rangeMode === 'year' || rangeMode === 'month') {
-        const at = monthCursor ?? (() => {
-          const now = new Date()
-          return { year: now.getFullYear(), month: now.getMonth() }
-        })()
+        const at = monthCursor ?? { year: now.getFullYear(), month: now.getMonth() }
         if (rangeMode === 'year') {
           return { from: `${at.year}-01-01`, to: `${at.year}-12-31` }
         }
@@ -1268,7 +1310,7 @@ window.__ModuleLoader__.load({
         const lastDay = new Date(at.year, at.month + 1, 0).getDate()
         return { from: `${at.year}-${month}-01`, to: `${at.year}-${month}-${String(lastDay).padStart(2, '0')}` }
       }
-      const day = asText(dayFilter) || dateKeyOf(new Date())
+      const day = asText(dayFilter) || dateKeyOf(now)
       return { from: day, to: day }
     }
 
@@ -1738,9 +1780,10 @@ window.__ModuleLoader__.load({
       return { open, openPopover, closePopover }
     }
 
-    function DateField({ t, value, onChange }) {
+    function DateField({ t, value, onChange, ariaLabel }) {
       const picker = usePickerPopover()
       const popover = useAnchoredPopover(picker.open, DATE_POP.width, DATE_POP.height, picker.closePopover)
+      const pickerLabel = asText(ariaLabel) || t('pickDate')
       const [cursor, setCursor] = useState(() => {
         const at = parseDateKey(value) ?? new Date()
         return { year: at.getFullYear(), month: at.getMonth() }
@@ -1800,7 +1843,7 @@ window.__ModuleLoader__.load({
         style: text === '' ? { ...S.pickerTrigger, ...S.pickerPlaceholder } : S.pickerTrigger,
         'aria-haspopup': 'dialog',
         'aria-expanded': picker.open ? 'true' : 'false',
-        'aria-label': t('pickDate'),
+        'aria-label': pickerLabel,
         onClick: open,
       },
       h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, text === '' ? t('pickDate') : text),
@@ -1811,7 +1854,7 @@ window.__ModuleLoader__.load({
             className: popover.up ? 'td-pop td-picker td-picker-date td-pop-up' : 'td-pop td-picker td-picker-date',
             style: popover.popStyle,
             role: 'dialog',
-            'aria-label': t('pickDate'),
+            'aria-label': pickerLabel,
           },
           h('div', { style: S.pickerHead },
             h('button', {
@@ -2873,7 +2916,7 @@ window.__ModuleLoader__.load({
               : null)))
     }
 
-    function LeftPanel({ t, activeFilter, onFilterChange, categories, inboxCount, uncategorizedCount, onCreateCategory, onInboxFilter, monthCursor, onMonthChange, calendarItems, onSelectDay, selectedDay, statusFilter, onStatusChange, rangeMode, onRangeChange, width, dragging, onDayDrop }) {
+    function LeftPanel({ t, activeFilter, onFilterChange, categories, inboxCount, uncategorizedCount, onCreateCategory, onInboxFilter, monthCursor, onMonthChange, calendarItems, onSelectDay, selectedDay, statusFilter, onStatusChange, rangeMode, onRangeChange, windowRange, customDraft, onCustomRangeChange, width, dragging, onDayDrop }) {
       // 「+ 新建分类」就地展开一行输入：不再打开旧的「管理分类」弹窗。
       const [creating, setCreating] = useState(false)
       const [draft, setDraft] = useState('')
@@ -2888,6 +2931,14 @@ window.__ModuleLoader__.load({
       const monthKey = `${monthCursor.year}-${String(monthCursor.month + 1).padStart(2, '0')}`
       const todayKey = dateKeyOf(new Date())
       const weekdays = weekdayLabels(t)
+      const isFutureRange = rangeMode === 'next3m' || rangeMode === 'next6m' || rangeMode === 'next12m'
+      const rangeNote = isFutureRange && windowRange
+        ? String(t('rangeSummary')).replace('{from}', windowRange.from).replace('{to}', windowRange.to)
+        : null
+      const customIssue = rangeMode === 'custom' ? customRangeIssue(customDraft) : null
+      const customError = customIssue === 'order'
+        ? t('rangeInvalidOrder')
+        : customIssue === 'required' ? t('rangeInvalidRequired') : null
 
       const byDate = {}
       for (const item of calendarItems) {
@@ -3025,8 +3076,12 @@ window.__ModuleLoader__.load({
                 'aria-pressed': statusFilter === value ? 'true' : 'false',
                 onClick: () => onStatusChange(value),
               }, t(label)))),
-          h('div', { style: S.segRow },
-            [['month', 'rangeMonth'], ['year', 'rangeYear']].map(([value, label]) =>
+          h('div', { style: S.segRangeGrid, role: 'group', 'aria-label': t('rangeGroup') },
+            [
+              ['month', 'rangeMonth'], ['year', 'rangeYear'],
+              ['next3m', 'rangeNext3m'], ['next6m', 'rangeNext6m'],
+              ['next12m', 'rangeNext12m'], ['custom', 'rangeCustom'],
+            ].map(([value, label]) =>
               h('button', {
                 key: value,
                 type: 'button',
@@ -3034,7 +3089,30 @@ window.__ModuleLoader__.load({
                 style: { ...S.segBtn, ...(rangeMode === value ? S.segBtnActive : null) },
                 'aria-pressed': rangeMode === value ? 'true' : 'false',
                 onClick: () => onRangeChange(value),
-              }, t(label))))),
+              }, t(label)))),
+          rangeNote !== null ? h('div', { style: S.segNote, 'data-range-summary': 'true' }, rangeNote) : null,
+          rangeMode === 'custom'
+            ? h('div', { style: S.customRange, role: 'group', 'aria-label': t('rangeCustom') },
+                h('div', { style: S.customRangeRow },
+                  h('span', { style: S.customRangeLabel }, t('customFrom')),
+                  h('div', { style: S.customRangeField },
+                    h(DateField, {
+                      t,
+                      value: asText(customDraft && customDraft.from),
+                      ariaLabel: t('customFrom'),
+                      onChange: (next) => onCustomRangeChange?.({ from: next }),
+                    }))),
+                h('div', { style: S.customRangeRow },
+                  h('span', { style: S.customRangeLabel }, t('customTo')),
+                  h('div', { style: S.customRangeField },
+                    h(DateField, {
+                      t,
+                      value: asText(customDraft && customDraft.to),
+                      ariaLabel: t('customTo'),
+                      onChange: (next) => onCustomRangeChange?.({ to: next }),
+                    }))),
+                customError !== null ? h('div', { style: S.customRangeError, role: 'alert' }, customError) : null)
+            : null),
 
         // Category list
         h('div', { style: S.categoryList },
@@ -4275,6 +4353,10 @@ window.__ModuleLoader__.load({
       // 具体是哪一天由 dayFilter 给，哪一月/哪一年由 monthCursor（迷你日历）给；
       // 点日历选了某天就回到 'day'，点「当月/当年」则清掉 dayFilter。
       const [rangeMode, setRangeMode] = useState('day')
+      // 自定义区间：customRange 是最近一次合法的已应用范围，customDraft 是编辑中的两个日期。
+      // 分开存是为了用户只改了一半、或开始晚于结束时，矩阵继续沿用上一次合法结果而不是闪空。
+      const [customRange, setCustomRange] = useState(null)
+      const [customDraft, setCustomDraft] = useState({ from: '', to: '' })
       // 完成状态筛选。默认「全部」——**数字和列表同口径**，不搞「数字按待办、
       // 列表不过滤」那种两套账，否则数字和点进去看到的条数对不上。
       const [statusFilter, setStatusFilter] = useState('all')
@@ -4410,8 +4492,8 @@ window.__ModuleLoader__.load({
 
       // 当前窗口（当天 / 当月 / 当年）。数字、矩阵、收集箱都只认它。
       const windowRange = useMemo(
-        () => windowRangeOf(rangeMode, dayFilter, monthCursor),
-        [rangeMode, dayFilter, monthCursor.year, monthCursor.month],
+        () => windowRangeOf(rangeMode, dayFilter, monthCursor, customRange),
+        [rangeMode, dayFilter, monthCursor.year, monthCursor.month, customRange],
       )
 
       // 迷你日历那份数据覆盖了当前窗口吗？覆盖就直接用，连请求都不用发。
@@ -4575,11 +4657,31 @@ window.__ModuleLoader__.load({
         setDayFilter(dayKey)
       }
 
-      // 切窗口粒度：当月 / 当年。切过去就把选中日清掉，日历上的高亮随之消失，
+      // 切窗口粒度。切过去就把选中日清掉，日历上的高亮随之消失，
       // 免得「日历高亮着某天、数字却是整月」这种两套账。
+      // 未来三个范围以「今天」为锚，顺带把迷你日历带回本月；自定义首次进入时
+      // 用当前窗口作初值，保持画面不跳，之后记住用户上次的合法自定义区间。
       const handleRangeChange = (next) => {
+        if (next === 'custom') {
+          let nextRange = customRange
+          if (nextRange === null) {
+            nextRange = windowRangeOf(rangeMode, dayFilter, monthCursor, null)
+            setCustomRange(nextRange)
+          }
+          setCustomDraft({ from: nextRange.from, to: nextRange.to })
+        } else if (next === 'next3m' || next === 'next6m' || next === 'next12m') {
+          const at = new Date()
+          setMonthCursor({ year: at.getFullYear(), month: at.getMonth() })
+        }
         setRangeMode(next)
         setDayFilter(null)
+      }
+
+      // 自定义日期一改就校验；只有合法范围才成为新的筛选条件，非法时保留上一次合法范围并显示原因。
+      const handleCustomRangeChange = (patch) => {
+        const next = { ...customDraft, ...patch }
+        setCustomDraft(next)
+        if (customRangeIssue(next) === null) setCustomRange(next)
       }
 
       const items = state.items
@@ -4871,6 +4973,9 @@ window.__ModuleLoader__.load({
             onStatusChange: setStatusFilter,
             rangeMode,
             onRangeChange: handleRangeChange,
+            windowRange,
+            customDraft,
+            onCustomRangeChange: handleCustomRangeChange,
             // 不够宽时把左面板收窄（日历 7 列本来就够用），把宽度让给矩阵。
             width: narrowViewport ? LEFT_PANEL_WIDTH_NARROW : undefined,
             // 拖动待办时，小日历每一格都能当「改到这一天」的落点。
